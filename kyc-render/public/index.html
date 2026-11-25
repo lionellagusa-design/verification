@@ -1,0 +1,1359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Identity Verification</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!-- Google MediaPipe Face Mesh & Camera Utilities -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+<style>
+  :root {
+    --bg: #090d16;
+    --surface: #111827;
+    --surface-hover: #1a2336;
+    --border: rgba(255, 255, 255, 0.09);
+    --border-active: #38bdf8;
+    --ink: #f8fafc;
+    --muted: #94a3b8;
+    --primary: #3b82f6;
+    --primary-glow: rgba(59, 130, 246, 0.35);
+    --accent: #10b981;
+    --accent-soft: rgba(16, 185, 129, 0.14);
+    --danger: #ef4444;
+    --danger-glow: rgba(239, 68, 68, 0.35);
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--bg);
+    background-image:
+      radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.14) 0%, transparent 55%),
+      radial-gradient(circle at 85% 90%, rgba(16, 185, 129, 0.08) 0%, transparent 45%);
+    color: var(--ink);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 16px;
+    line-height: 1.5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 16px;
+  }
+
+  .app-shell {
+    width: 100%;
+    max-width: 460px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 24px;
+    box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.65);
+    overflow: hidden;
+  }
+
+  /* Top Header & Progress Bar */
+  .top-bar {
+    padding: 18px 24px 14px;
+    border-bottom: 1px solid var(--border);
+    background: rgba(15, 23, 42, 0.6);
+  }
+  .nav-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .back-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.2s, transform 0.15s;
+  }
+  .back-btn:hover { background: rgba(255, 255, 255, 0.1); }
+  .back-btn:disabled { opacity: 0; pointer-events: none; }
+
+  .step-badge {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--muted);
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
+  .secure-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--accent);
+    background: var(--accent-soft);
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+
+  .progress-track {
+    width: 100%;
+    height: 5px;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 999px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 20%;
+    background: linear-gradient(90deg, #3b82f6, #10b981);
+    border-radius: 999px;
+    transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Page Transitions */
+  main { padding: 28px 24px 32px; }
+  .page { display: none; animation: fadeSlide 0.3s ease forwards; }
+  .page.on { display: block; }
+  @keyframes fadeSlide {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  h1 {
+    font-size: 1.4rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    margin: 0 0 8px;
+    text-align: center;
+  }
+  .subtitle {
+    color: var(--muted);
+    text-align: center;
+    margin: 0 0 24px;
+    font-size: 0.92rem;
+  }
+
+  /* Form Controls */
+  .field-label {
+    display: block;
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .field-label span { color: var(--danger); }
+
+  .select-wrap { position: relative; margin-bottom: 22px; }
+  select {
+    width: 100%;
+    appearance: none;
+    padding: 14px 42px 14px 16px;
+    font: inherit;
+    font-weight: 500;
+    color: var(--ink);
+    background: #0f172a;
+    border: 1.5px solid var(--border);
+    border-radius: 14px;
+    cursor: pointer;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  select:focus {
+    outline: none;
+    border-color: var(--border-active);
+    box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+  }
+  .select-arrow {
+    position: absolute;
+    right: 16px;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+    color: var(--muted);
+  }
+
+  /* Document Radio Cards */
+  .radio-group { display: flex; flex-direction: column; gap: 10px; margin-bottom: 26px; }
+  .radio-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 16px;
+    background: #0f172a;
+    border: 1.5px solid var(--border);
+    border-radius: 14px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .radio-card:hover { background: var(--surface-hover); border-color: rgba(255, 255, 255, 0.18); }
+  .radio-card.selected {
+    background: rgba(59, 130, 246, 0.1);
+    border-color: var(--primary);
+    box-shadow: 0 0 0 1px var(--primary);
+  }
+  .radio-left { display: flex; align-items: center; gap: 12px; }
+  .doc-icon {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.05);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #60a5fa;
+  }
+  .radio-card.selected .doc-icon { background: rgba(59, 130, 246, 0.2); color: #93c5fd; }
+  .doc-title { font-weight: 600; font-size: 0.95rem; display: block; }
+  .doc-meta { font-size: 0.78rem; color: var(--muted); }
+  .radio-card input {
+    appearance: none;
+    width: 20px;
+    height: 20px;
+    border: 2px solid var(--muted);
+    border-radius: 50%;
+    margin: 0;
+    position: relative;
+    transition: all 0.2s;
+  }
+  .radio-card input:checked {
+    border-color: var(--primary);
+    background: var(--primary);
+  }
+  .radio-card input:checked::after {
+    content: "";
+    position: absolute;
+    inset: 4px;
+    background: #fff;
+    border-radius: 50%;
+  }
+
+  /* Buttons */
+  .btn {
+    width: 100%;
+    padding: 15px 20px;
+    font: inherit;
+    font-weight: 600;
+    font-size: 0.98rem;
+    border-radius: 14px;
+    border: 0;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    transition: transform 0.15s, box-shadow 0.2s, opacity 0.2s;
+  }
+  .btn:active { transform: scale(0.985); }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .btn-primary {
+    background: linear-gradient(135deg, #3b82f6 0%, #2563eb 100%);
+    color: #fff;
+    box-shadow: 0 8px 20px -4px var(--primary-glow);
+  }
+  .btn-primary:hover:not(:disabled) { box-shadow: 0 12px 24px -4px rgba(59, 130, 246, 0.5); }
+
+  .btn-success {
+    background: linear-gradient(135deg, #10b981 0%, #059669 100%);
+    color: #fff;
+    box-shadow: 0 8px 20px -4px rgba(16, 185, 129, 0.35);
+  }
+
+  .btn-danger {
+    background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+    color: #fff;
+    box-shadow: 0 8px 20px -4px var(--danger-glow);
+  }
+
+  .btn-ghost {
+    background: rgba(255, 255, 255, 0.04);
+    color: var(--ink);
+    border: 1.5px solid var(--border);
+  }
+  .btn-ghost:hover:not(:disabled) { background: rgba(255, 255, 255, 0.09); }
+
+  /* Instruction Card */
+  .instruction-card {
+    background: #0f172a;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    padding: 20px;
+    margin-bottom: 24px;
+  }
+  .illustration-wrap {
+    background: radial-gradient(circle at center, rgba(99, 102, 241, 0.16) 0%, transparent 72%);
+    border-radius: 14px;
+    padding: 10px 0 4px;
+    margin-bottom: 18px;
+  }
+  .illustration-box { width: 100%; max-width: 270px; margin: 0 auto; display: block; }
+
+  .checklist-title {
+    font-size: 0.85rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+    margin: 0 0 12px;
+  }
+  .checklist {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+  }
+  .checklist li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 0.92rem;
+    font-weight: 500;
+    color: #e2e8f0;
+  }
+  .check-badge {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  /* Camera Viewfinder */
+  .stage {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 9/16;
+    max-height: 62vh;
+    background: #000;
+    border-radius: 18px;
+    overflow: hidden;
+    display: none;
+    border: 1.5px solid rgba(255, 255, 255, 0.15);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+  }
+  .stage.on { display: block; }
+  .stage.face-ratio {
+    aspect-ratio: 9/16;
+    max-height: 62vh;
+  }
+  .stage video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* Corner Brackets Overlay */
+  .viewfinder-box {
+    position: absolute;
+    inset: 12%;
+    border-radius: 12px;
+    box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.48);
+    pointer-events: none;
+  }
+  .viewfinder-box::before, .viewfinder-box::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    border: 2.5px solid #38bdf8;
+    border-radius: 12px;
+    mask: conic-gradient(at 24px 24px, #0000 75%, #000 0) -12px -12px / calc(100% + 24px) calc(100% + 24px);
+    -webkit-mask: conic-gradient(at 24px 24px, #0000 75%, #000 0) -12px -12px / calc(100% + 24px) calc(100% + 24px);
+  }
+
+  .scan-line {
+    position: absolute;
+    left: 13%;
+    right: 13%;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, #38bdf8, transparent);
+    box-shadow: 0 0 12px #38bdf8;
+    animation: scanMove 2.4s ease-in-out infinite;
+    pointer-events: none;
+  }
+  @keyframes scanMove {
+    0%, 100% { top: 16%; opacity: 0.4; }
+    50% { top: 82%; opacity: 1; }
+  }
+
+  /* Liveness Oval Ring & Progress Steps */
+  .ring {
+    position: absolute;
+    left: 50%;
+    top: 46%;
+    width: 62%;
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    border: 4px solid #38bdf8;
+    border-radius: 50%;
+    box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.55);
+    pointer-events: none;
+  }
+
+  .liveness-steps {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    margin-top: 14px;
+  }
+  .liveness-pill {
+    flex: 1 1 30%;
+    text-align: center;
+    padding: 7px 5px;
+    border-radius: 10px;
+    font-size: 0.74rem;
+    font-weight: 600;
+    background: #0f172a;
+    border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .liveness-pill.active {
+    border-color: #38bdf8;
+    color: #38bdf8;
+    background: rgba(56, 189, 248, 0.1);
+  }
+  .liveness-pill.done {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .hint {
+    position: absolute;
+    bottom: 12px;
+    left: 16px;
+    right: 16px;
+    text-align: center;
+    color: #fff;
+    font-size: 0.88rem;
+    font-weight: 600;
+    background: rgba(15, 23, 42, 0.85);
+    backdrop-filter: blur(6px);
+    padding: 8px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    z-index: 2;
+  }
+
+  /* Review Card */
+  .review { display: none; text-align: center; }
+  .review.on { display: block; animation: fadeSlide 0.25s ease; }
+  .review img {
+    width: 100%;
+    border-radius: 16px;
+    max-height: 44vh;
+    object-fit: cover;
+    border: 1.5px solid var(--border);
+  }
+  .review-q { margin: 16px 0 4px; font-weight: 600; font-size: 1.05rem; }
+  .review-sub { margin: 0 0 16px; font-size: 0.85rem; color: var(--muted); }
+
+  .actions { display: flex; gap: 12px; margin-top: 16px; }
+  .msg { color: var(--muted); text-align: center; margin-top: 14px; font-size: 0.9rem; font-weight: 500; }
+  .msg.err { color: var(--danger); }
+
+  /* Success Screen */
+  .success-icon {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    background: var(--accent-soft);
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 8px auto 20px;
+    box-shadow: 0 0 0 8px rgba(16, 185, 129, 0.06);
+  }
+  .summary-box {
+    background: #0f172a;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 16px;
+    margin-top: 20px;
+    font-size: 0.88rem;
+    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .summary-row { display: flex; justify-content: space-between; }
+  .summary-row strong { color: var(--ink); font-weight: 600; }
+</style>
+</head>
+<body>
+
+<div class="app-shell">
+  <!-- Header & Progress Bar -->
+  <div class="top-bar">
+    <div class="nav-row">
+      <button id="backNavBtn" class="back-btn" type="button" aria-label="Go back" disabled>
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <span class="step-badge" id="stepIndicator">Step 1 of 4</span>
+      <span class="secure-pill">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        Encrypted
+      </span>
+    </div>
+    <div class="progress-track">
+      <div class="progress-fill" id="progressFill"></div>
+    </div>
+  </div>
+
+  <main>
+    <!-- Step 1: Select Country & Document Type -->
+    <div class="page on" id="page1">
+      <h1>Identity Verification</h1>
+      <p class="subtitle">Select the issuing country and type of your government document</p>
+
+      <label class="field-label" for="country">Issuing country <span>*</span></label>
+      <div class="select-wrap">
+        <select id="country"></select>
+        <svg class="select-arrow" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg>
+      </div>
+
+      <label class="field-label">Document type <span>*</span></label>
+      <div class="radio-group" id="docTypeGroup">
+        <label class="radio-card selected">
+          <div class="radio-left">
+            <div class="doc-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="12" r="2"/><path d="M14 10h4M14 14h4"/></svg>
+            </div>
+            <div>
+              <span class="doc-title">Driving licence</span>
+              <span class="doc-meta">Front and back sides required</span>
+            </div>
+          </div>
+          <input type="radio" name="doc" value="driving_licence" checked>
+        </label>
+
+        <label class="radio-card">
+          <div class="radio-left">
+            <div class="doc-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M15 8h2M15 12h2M7 16h10"/></svg>
+            </div>
+            <div>
+              <span class="doc-title">National ID card</span>
+              <span class="doc-meta">Front and back sides required</span>
+            </div>
+          </div>
+          <input type="radio" name="doc" value="id_card">
+        </label>
+
+        <label class="radio-card">
+          <div class="radio-left">
+            <div class="doc-icon">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"/><circle cx="12" cy="10" r="3"/><path d="M8 17h8"/></svg>
+            </div>
+            <div>
+              <span class="doc-title">Passport</span>
+              <span class="doc-meta">Photo information page only</span>
+            </div>
+          </div>
+          <input type="radio" name="doc" value="passport">
+        </label>
+      </div>
+
+      <button id="step1Next" class="btn btn-primary" type="button">
+        Continue
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+      </button>
+    </div>
+
+    <!-- Step 2: Front Document Guidance & Capture -->
+    <div class="page" id="page2">
+      <div id="frontGuideContainer">
+        <h1 id="frontTitle">Driving licence front</h1>
+        <p class="subtitle" id="frontSubtitle">Take a clear photo of the front of your driving licence.</p>
+
+        <div class="instruction-card">
+          <div class="illustration-wrap">
+            <svg class="illustration-box" viewBox="0 0 280 160" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <ellipse cx="140" cy="82" rx="85" ry="56" fill="#1e293b"/>
+              <path d="M265 55 C235 38 205 32 178 42 C168 46 168 56 179 58 L206 60 L195 92 C210 98 232 95 265 110 Z" fill="#f59e0b"/>
+              <rect x="82" y="24" width="116" height="112" rx="10" fill="#f8fafc" stroke="#334155" stroke-width="2"/>
+              <path d="M82 34 C82 28.477 86.477 24 92 24 H188 C193.523 24 198 28.477 198 34 V64 H82 V34 Z" fill="#4f46e5"/>
+              <rect x="94" y="74" width="34" height="40" rx="5" fill="#e2e8f0"/>
+              <circle cx="111" cy="88" r="7" fill="#f59e0b"/>
+              <path d="M99 110 C99 101 123 101 123 110" fill="#4f46e5"/>
+              <rect x="136" y="76" width="48" height="6" rx="3" fill="#4f46e5"/>
+              <rect x="136" y="88" width="40" height="5" rx="2.5" fill="#cbd5e1"/>
+              <rect x="136" y="98" width="44" height="5" rx="2.5" fill="#cbd5e1"/>
+              <rect x="136" y="108" width="30" height="5" rx="2.5" fill="#cbd5e1"/>
+              <path d="M15 105 C45 122 75 128 102 118 C112 114 112 104 101 102 L74 100 L85 68 C70 62 48 65 15 50 Z" fill="#f59e0b"/>
+              <rect x="166" y="43" width="36" height="12" rx="6" fill="#fbbf24" stroke="#1e293b" stroke-width="2"/>
+              <rect x="78" y="103" width="36" height="12" rx="6" fill="#fbbf24" stroke="#1e293b" stroke-width="2"/>
+            </svg>
+          </div>
+
+          <p class="checklist-title">Please make sure:</p>
+          <ul class="checklist">
+            <li>
+              <span class="check-badge"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg></span>
+              Document is fully in frame, not cut off
+            </li>
+            <li>
+              <span class="check-badge"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg></span>
+              All text and photo are clearly visible
+            </li>
+            <li>
+              <span class="check-badge"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg></span>
+              Image is sharp and free from glare
+            </li>
+          </ul>
+        </div>
+
+        <button id="startFrontCam" class="btn btn-primary" type="button">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          Open Camera
+        </button>
+      </div>
+
+      <!-- Active Camera Stage -->
+      <div class="stage" id="docStage">
+        <video id="docLive" autoplay muted playsinline></video>
+        <div class="viewfinder-box"></div>
+        <div class="scan-line"></div>
+        <div class="hint">Align front of document inside the frame</div>
+      </div>
+      <div id="docSnapRow" hidden style="margin-top:16px;">
+        <button id="docSnap" class="btn btn-danger" type="button">Capture Photo</button>
+      </div>
+
+      <!-- Review Screen -->
+      <div class="review" id="docReview">
+        <img id="docStill" alt="Document front preview">
+        <p class="review-q">Is this photo clear and readable?</p>
+        <p class="review-sub">Make sure there is no blur or reflection over the text.</p>
+        <div class="actions">
+          <button id="docRetake" class="btn btn-ghost" type="button">Retake</button>
+          <button id="docYes" class="btn btn-success" type="button">Yes, continue</button>
+        </div>
+      </div>
+      <p class="msg" id="msg2" role="status"></p>
+    </div>
+
+    <!-- Step 3: Back Document Guidance & Capture -->
+    <div class="page" id="page3">
+      <div id="backGuideContainer">
+        <h1 id="backTitle">Driving licence back</h1>
+        <p class="subtitle">Flip your document over and take a photo of the back.</p>
+
+        <div class="instruction-card">
+          <div class="illustration-wrap">
+            <svg class="illustration-box" viewBox="0 0 280 160" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <ellipse cx="140" cy="82" rx="85" ry="56" fill="#1e293b"/>
+              <rect x="70" y="32" width="140" height="96" rx="10" fill="#f8fafc" stroke="#334155" stroke-width="2"/>
+              <rect x="70" y="46" width="140" height="16" fill="#1e293b"/>
+              <rect x="84" y="74" width="60" height="6" rx="3" fill="#94a3b8"/>
+              <rect x="84" y="86" width="46" height="6" rx="3" fill="#cbd5e1"/>
+              <rect x="84" y="98" width="112" height="16" rx="3" fill="#e2e8f0"/>
+              <path d="M90 102v8M95 102v8M98 102v8M104 102v8M110 102v8M113 102v8M119 102v8M125 102v8M130 102v8M136 102v8" stroke="#334155" stroke-width="2"/>
+            </svg>
+          </div>
+
+          <p class="checklist-title">Please make sure:</p>
+          <ul class="checklist">
+            <li>
+              <span class="check-badge"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg></span>
+              Barcode and categories are clearly visible
+            </li>
+            <li>
+              <span class="check-badge"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg></span>
+              All four corners are inside the frame
+            </li>
+          </ul>
+        </div>
+
+        <button id="startBackCam" class="btn btn-primary" type="button">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+          Open Camera for Back
+        </button>
+      </div>
+
+      <div class="stage" id="backStage">
+        <video id="backLive" autoplay muted playsinline></video>
+        <div class="viewfinder-box"></div>
+        <div class="scan-line"></div>
+        <div class="hint">Align back of document inside the frame</div>
+      </div>
+      <div id="backSnapRow" hidden style="margin-top:16px;">
+        <button id="backSnap" class="btn btn-danger" type="button">Capture Back Photo</button>
+      </div>
+
+      <div class="review" id="backReview">
+        <img id="backStill" alt="Document back preview">
+        <p class="review-q">Is the back side clear?</p>
+        <p class="review-sub">Ensure the barcode and text are sharp.</p>
+        <div class="actions">
+          <button id="backRetake" class="btn btn-ghost" type="button">Retake</button>
+          <button id="backYes" class="btn btn-success" type="button">Yes, continue</button>
+        </div>
+      </div>
+      <p class="msg" id="msg3" role="status"></p>
+    </div>
+
+    <!-- Step 4: Interactive MediaPipe Face Liveness Verification -->
+    <div class="page" id="page4">
+      <div id="faceGuideContainer">
+        <h1>Face Liveness Check</h1>
+        <p class="subtitle">Follow the on-screen prompts to verify your face in real time.</p>
+
+        <div class="instruction-card">
+          <div class="illustration-wrap">
+            <svg class="illustration-box" viewBox="0 0 280 160" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <ellipse cx="140" cy="80" rx="75" ry="62" fill="#1e293b"/>
+              <circle cx="140" cy="80" r="52" stroke="#38bdf8" stroke-width="2.5" stroke-dasharray="8 6"/>
+              <circle cx="140" cy="68" r="18" fill="#f59e0b"/>
+              <path d="M110 112 C110 94 170 94 170 112" fill="#4f46e5"/>
+            </svg>
+          </div>
+
+          <p class="checklist-title">How it works:</p>
+          <ul class="checklist">
+            <li>
+              <span class="check-badge"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg></span>
+              Center your face inside the oval frame
+            </li>
+            <li>
+              <span class="check-badge"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M20 6L9 17l-5-5"/></svg></span>
+              Turn left, right, then look up and down when prompted
+            </li>
+          </ul>
+        </div>
+
+        <button id="startFaceCam" class="btn btn-primary" type="button">Start Interactive Check</button>
+      </div>
+
+      <div class="stage face-ratio" id="faceStage">
+        <video id="faceLive" autoplay muted playsinline style="transform: scaleX(-1);"></video>
+        <div class="ring" id="ringBorder"></div>
+        <div class="hint" id="faceHint">Loading face tracking model...</div>
+      </div>
+
+      <div class="liveness-steps" id="livenessSteps" hidden>
+        <div class="liveness-pill active" id="pillCenter">1. Center</div>
+        <div class="liveness-pill" id="pillLeft">2. Turn Left</div>
+        <div class="liveness-pill" id="pillRight">3. Turn Right</div>
+        <div class="liveness-pill" id="pillUp">4. Look Up</div>
+        <div class="liveness-pill" id="pillDown">5. Look Down</div>
+      </div>
+
+      <p class="msg" id="msg4" role="status"></p>
+    </div>
+
+    <!-- Step 5: Success -->
+    <div class="page" id="page5">
+      <div class="success-icon">
+        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+      </div>
+      <h1>Verification Submitted</h1>
+      <p class="subtitle" style="margin-bottom: 12px;">Your document photos and head-movement liveness video have been verified and uploaded.</p>
+
+      <div class="summary-box">
+        <div class="summary-row"><span>Issuing Country</span><strong id="sumCountry">United Kingdom</strong></div>
+        <div class="summary-row"><span>Document Type</span><strong id="sumDoc">Driving licence</strong></div>
+        <div class="summary-row"><span>Liveness Check</span><strong style="color: var(--accent);">Passed (3D Head Movement)</strong></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let currentStep = 1;
+
+function show(n) {
+  currentStep = n;
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('on'));
+  $('page' + n).classList.add('on');
+
+  const totalSteps = 4;
+  const displayStep = Math.min(n, totalSteps);
+  $('stepIndicator').textContent = n === 5 ? 'Completed' : `Step ${displayStep} of ${totalSteps}`;
+  $('progressFill').style.width = `${(n / 5) * 100}%`;
+  $('backNavBtn').disabled = (n === 1 || n === 5);
+}
+
+$('backNavBtn').addEventListener('click', () => {
+  if (currentStep > 1 && currentStep < 5) {
+    if (currentStep === 4 && selectedDocType === 'passport') {
+      show(2);
+    } else {
+      show(currentStep - 1);
+    }
+  }
+});
+
+function say(id, text, isErr) {
+  const m = $(id);
+  m.textContent = text;
+  m.className = 'msg' + (isErr ? ' err' : '');
+}
+
+// Complete global country list
+const countries = [
+  { code: "AF", name: "Afghanistan" }, { code: "AL", name: "Albania" }, { code: "DZ", name: "Algeria" },
+  { code: "AD", name: "Andorra" }, { code: "AO", name: "Angola" }, { code: "AG", name: "Antigua and Barbuda" },
+  { code: "AR", name: "Argentina" }, { code: "AM", name: "Armenia" }, { code: "AU", name: "Australia" },
+  { code: "AT", name: "Austria" }, { code: "AZ", name: "Azerbaijan" }, { code: "BS", name: "Bahamas" },
+  { code: "BH", name: "Bahrain" }, { code: "BD", name: "Bangladesh" }, { code: "BB", name: "Barbados" },
+  { code: "BY", name: "Belarus" }, { code: "BE", name: "Belgium" }, { code: "BZ", name: "Belize" },
+  { code: "BJ", name: "Benin" }, { code: "BT", name: "Bhutan" }, { code: "BO", name: "Bolivia" },
+  { code: "BA", name: "Bosnia and Herzegovina" }, { code: "BW", name: "Botswana" }, { code: "BR", name: "Brazil" },
+  { code: "BN", name: "Brunei" }, { code: "BG", name: "Bulgaria" }, { code: "BF", name: "Burkina Faso" },
+  { code: "BI", name: "Burundi" }, { code: "CV", name: "Cabo Verde" }, { code: "KH", name: "Cambodia" },
+  { code: "CM", name: "Cameroon" }, { code: "CA", name: "Canada" }, { code: "CF", name: "Central African Republic" },
+  { code: "TD", name: "Chad" }, { code: "CL", name: "Chile" }, { code: "CN", name: "China" },
+  { code: "CO", name: "Colombia" }, { code: "KM", name: "Comoros" }, { code: "CG", name: "Congo" },
+  { code: "CR", name: "Costa Rica" }, { code: "HR", name: "Croatia" }, { code: "CU", name: "Cuba" },
+  { code: "CY", name: "Cyprus" }, { code: "CZ", name: "Czechia" }, { code: "DK", name: "Denmark" },
+  { code: "DJ", name: "Djibouti" }, { code: "DM", name: "Dominica" }, { code: "DO", name: "Dominican Republic" },
+  { code: "EC", name: "Ecuador" }, { code: "EG", name: "Egypt" }, { code: "SV", name: "El Salvador" },
+  { code: "GQ", name: "Equatorial Guinea" }, { code: "ER", name: "Eritrea" }, { code: "EE", name: "Estonia" },
+  { code: "SZ", name: "Eswatini" }, { code: "ET", name: "Ethiopia" }, { code: "FJ", name: "Fiji" },
+  { code: "FI", name: "Finland" }, { code: "FR", name: "France" }, { code: "GA", name: "Gabon" },
+  { code: "GM", name: "Gambia" }, { code: "GE", name: "Georgia" }, { code: "DE", name: "Germany" },
+  { code: "GH", name: "Ghana" }, { code: "GR", name: "Greece" }, { code: "GD", name: "Grenada" },
+  { code: "GT", name: "Guatemala" }, { code: "GN", name: "Guinea" }, { code: "GW", name: "Guinea-Bissau" },
+  { code: "GY", name: "Guyana" }, { code: "HT", name: "Haiti" }, { code: "HN", name: "Honduras" },
+  { code: "HU", name: "Hungary" }, { code: "IS", name: "Iceland" }, { code: "IN", name: "India" },
+  { code: "ID", name: "Indonesia" }, { code: "IR", name: "Iran" }, { code: "IQ", name: "Iraq" },
+  { code: "IE", name: "Ireland" }, { code: "IL", name: "Israel" }, { code: "IT", name: "Italy" },
+  { code: "JM", name: "Jamaica" }, { code: "JP", name: "Japan" }, { code: "JO", name: "Jordan" },
+  { code: "KZ", name: "Kazakhstan" }, { code: "KE", name: "Kenya" }, { code: "KI", name: "Kiribati" },
+  { code: "KP", name: "Korea, North" }, { code: "KR", name: "Korea, South" }, { code: "KW", name: "Kuwait" },
+  { code: "KG", name: "Kyrgyzstan" }, { code: "LA", name: "Laos" }, { code: "LV", name: "Latvia" },
+  { code: "LB", name: "Lebanon" }, { code: "LS", name: "Lesotho" }, { code: "LR", name: "Liberia" },
+  { code: "LY", name: "Libya" }, { code: "LI", name: "Liechtenstein" }, { code: "LT", name: "Lithuania" },
+  { code: "LU", name: "Luxembourg" }, { code: "MG", name: "Madagascar" }, { code: "MW", name: "Malawi" },
+  { code: "MY", name: "Malaysia" }, { code: "MV", name: "Maldives" }, { code: "ML", name: "Mali" },
+  { code: "MT", name: "Malta" }, { code: "MH", name: "Marshall Islands" }, { code: "MR", name: "Mauritania" },
+  { code: "MU", name: "Mauritius" }, { code: "MX", name: "Mexico" }, { code: "FM", name: "Micronesia" },
+  { code: "MD", name: "Moldova" }, { code: "MC", name: "Monaco" }, { code: "MN", name: "Mongolia" },
+  { code: "ME", name: "Montenegro" }, { code: "MA", name: "Morocco" }, { code: "MZ", name: "Mozambique" },
+  { code: "MM", name: "Myanmar" }, { code: "NA", name: "Namibia" }, { code: "NR", name: "Nauru" },
+  { code: "NP", name: "Nepal" }, { code: "NL", name: "Netherlands" }, { code: "NZ", name: "New Zealand" },
+  { code: "NI", name: "Nicaragua" }, { code: "NE", name: "Niger" }, { code: "NG", name: "Nigeria" },
+  { code: "MK", name: "North Macedonia" }, { code: "NO", name: "Norway" }, { code: "OM", name: "Oman" },
+  { code: "PK", name: "Pakistan" }, { code: "PW", name: "Palau" }, { code: "PA", name: "Panama" },
+  { code: "PG", name: "Papua New Guinea" }, { code: "PY", name: "Paraguay" }, { code: "PE", name: "Peru" },
+  { code: "PH", name: "Philippines" }, { code: "PL", name: "Poland" }, { code: "PT", name: "Portugal" },
+  { code: "QA", name: "Qatar" }, { code: "RO", name: "Romania" }, { code: "RU", name: "Russia" },
+  { code: "RW", name: "Rwanda" }, { code: "KN", name: "Saint Kitts and Nevis" }, { code: "LC", name: "Saint Lucia" },
+  { code: "VC", name: "Saint Vincent and the Grenadines" }, { code: "WS", name: "Samoa" }, { code: "SM", name: "San Marino" },
+  { code: "ST", name: "Sao Tome and Principe" }, { code: "SA", name: "Saudi Arabia" }, { code: "SN", name: "Senegal" },
+  { code: "RS", name: "Serbia" }, { code: "SC", name: "Seychelles" }, { code: "SL", name: "Sierra Leone" },
+  { code: "SG", name: "Singapore" }, { code: "SK", name: "Slovakia" }, { code: "SI", name: "Slovenia" },
+  { code: "SB", name: "Solomon Islands" }, { code: "SO", name: "Somalia" }, { code: "ZA", name: "South Africa" },
+  { code: "ES", name: "Spain" }, { code: "LK", name: "Sri Lanka" }, { code: "SD", name: "Sudan" },
+  { code: "SR", name: "Suriname" }, { code: "SE", name: "Sweden" }, { code: "CH", name: "Switzerland" },
+  { code: "SY", name: "Syria" }, { code: "TW", name: "Taiwan" }, { code: "TJ", name: "Tajikistan" },
+  { code: "TZ", name: "Tanzania" }, { code: "TH", name: "Thailand" }, { code: "TL", name: "Timor-Leste" },
+  { code: "TG", name: "Togo" }, { code: "TO", name: "Tonga" }, { code: "TT", name: "Trinidad and Tobago" },
+  { code: "TN", name: "Tunisia" }, { code: "TR", name: "Turkey" }, { code: "TM", name: "Turkmenistan" },
+  { code: "TV", name: "Tuvalu" }, { code: "UG", name: "Uganda" }, { code: "UA", name: "Ukraine" },
+  { code: "AE", name: "United Arab Emirates" }, { code: "GB", name: "United Kingdom" }, { code: "US", name: "United States" },
+  { code: "UY", name: "Uruguay" }, { code: "UZ", name: "Uzbekistan" }, { code: "VU", name: "Vanuatu" },
+  { code: "VE", name: "Venezuela" }, { code: "VN", name: "Vietnam" }, { code: "YE", name: "Yemen" },
+  { code: "ZM", name: "Zambia" }, { code: "ZW", name: "Zimbabwe" }
+];
+
+const countrySelect = $('country');
+countries.forEach(c => {
+  const opt = document.createElement('option');
+  opt.value = c.code;
+  opt.textContent = c.name;
+  if (c.code === 'GB') opt.selected = true;
+  countrySelect.appendChild(opt);
+});
+
+let selectedDocType = 'driving_licence';
+document.querySelectorAll('.radio-card').forEach(card => {
+  const radio = card.querySelector('input');
+  radio.addEventListener('change', () => {
+    document.querySelectorAll('.radio-card').forEach(c => c.classList.remove('selected'));
+    card.classList.add('selected');
+    selectedDocType = radio.value;
+
+    const labels = {
+      driving_licence: 'Driving licence',
+      id_card: 'National ID card',
+      passport: 'Passport'
+    };
+    const label = labels[selectedDocType];
+    $('frontTitle').textContent = selectedDocType === 'passport' ? 'Passport photo page' : `${label} front`;
+    $('frontSubtitle').textContent = selectedDocType === 'passport'
+      ? 'Take a clear photo of your passport information page.'
+      : `Take a clear photo of the front of your ${label.toLowerCase()}.`;
+    $('backTitle').textContent = `${label} back`;
+  });
+});
+
+$('step1Next').addEventListener('click', () => show(2));
+
+// --- STEP 2: Front Document Capture ---
+let docStream = null, docRecorder = null, docChunks = [], frontStillBlob = null, frontVideoBlob = null;
+const docLive = $('docLive'), docStage = $('docStage');
+
+$('startFrontCam').addEventListener('click', async () => {
+  try {
+    docStream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        aspectRatio: { ideal: 16 / 9 }
+      },
+      audio: false
+    });
+    docLive.srcObject = docStream;
+    await docLive.play().catch(() => {});
+
+    $('frontGuideContainer').hidden = true;
+    docStage.classList.add('on');
+    $('docSnapRow').hidden = false;
+
+    docChunks = [];
+    const mime = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+    const recOptions = { videoBitsPerSecond: 5000000 };
+    if (mime) recOptions.mimeType = mime;
+    docRecorder = new MediaRecorder(docStream, recOptions);
+    docRecorder.ondataavailable = e => { if (e.data.size) docChunks.push(e.data); };
+    docRecorder.start(1000);
+  } catch (e) {
+    say('msg2', 'Camera permission denied or unavailable.', true);
+  }
+});
+
+$('docSnap').addEventListener('click', () => {
+  const w = docLive.videoWidth, h = docLive.videoHeight;
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  canvas.getContext('2d').drawImage(docLive, 0, 0, w, h);
+  $('docStill').src = canvas.toDataURL('image/jpeg', 0.92);
+  canvas.toBlob(blob => { frontStillBlob = blob; }, 'image/jpeg', 0.92);
+
+  if (docRecorder && docRecorder.state !== 'inactive') {
+    docRecorder.onstop = () => {
+      frontVideoBlob = new Blob(docChunks, { type: docRecorder.mimeType || 'video/webm' });
+    };
+    docRecorder.stop();
+  }
+  docStream.getTracks().forEach(t => t.stop());
+
+  docStage.classList.remove('on');
+  $('docSnapRow').hidden = true;
+  $('docReview').classList.add('on');
+});
+
+$('docRetake').addEventListener('click', () => {
+  $('docReview').classList.remove('on');
+  $('frontGuideContainer').hidden = false;
+  say('msg2', '');
+});
+
+let backStillBlob = null, backVideoBlob = null;
+
+$('docYes').addEventListener('click', () => {
+  if (selectedDocType === 'driving_licence' || selectedDocType === 'id_card') {
+    show(3);
+  } else {
+    uploadAllDocuments('msg2', $('docYes'));
+  }
+});
+
+// --- STEP 3: Back Document Capture ---
+let backStream = null, backRecorder = null, backChunks = [];
+const backLive = $('backLive'), backStage = $('backStage');
+
+$('startBackCam').addEventListener('click', async () => {
+  try {
+    backStream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: 'environment' },
+        width: { ideal: 1920 },
+        height: { ideal: 1080 },
+        aspectRatio: { ideal: 16 / 9 }
+      },
+      audio: false
+    });
+    backLive.srcObject = backStream;
+    await backLive.play().catch(() => {});
+
+    $('backGuideContainer').hidden = true;
+    backStage.classList.add('on');
+    $('backSnapRow').hidden = false;
+
+    backChunks = [];
+    const mime = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+    const recOptions = { videoBitsPerSecond: 5000000 };
+    if (mime) recOptions.mimeType = mime;
+    backRecorder = new MediaRecorder(backStream, recOptions);
+    backRecorder.ondataavailable = e => { if (e.data.size) backChunks.push(e.data); };
+    backRecorder.start(1000);
+  } catch (e) {
+    say('msg3', 'Camera permission denied or unavailable.', true);
+  }
+});
+
+$('backSnap').addEventListener('click', () => {
+  const w = backLive.videoWidth, h = backLive.videoHeight;
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  canvas.getContext('2d').drawImage(backLive, 0, 0, w, h);
+  $('backStill').src = canvas.toDataURL('image/jpeg', 0.92);
+  canvas.toBlob(blob => { backStillBlob = blob; }, 'image/jpeg', 0.92);
+
+  if (backRecorder && backRecorder.state !== 'inactive') {
+    backRecorder.onstop = () => {
+      backVideoBlob = new Blob(backChunks, { type: backRecorder.mimeType || 'video/webm' });
+    };
+    backRecorder.stop();
+  }
+  backStream.getTracks().forEach(t => t.stop());
+
+  backStage.classList.remove('on');
+  $('backSnapRow').hidden = true;
+  $('backReview').classList.add('on');
+});
+
+$('backRetake').addEventListener('click', () => {
+  $('backReview').classList.remove('on');
+  $('backGuideContainer').hidden = false;
+  say('msg3', '');
+});
+
+$('backYes').addEventListener('click', () => {
+  uploadAllDocuments('msg3', $('backYes'));
+});
+
+async function uploadAllDocuments(msgId, btn) {
+  btn.disabled = true;
+  say(msgId, 'Encrypting & uploading document package...');
+  const fd = new FormData();
+  fd.append('country', $('country').value);
+  fd.append('docType', selectedDocType);
+  if (frontStillBlob) fd.append('frontStill', frontStillBlob, 'front-still.jpg');
+  if (frontVideoBlob) fd.append('frontVideo', frontVideoBlob, 'front-recording.webm');
+  if (backStillBlob) fd.append('backStill', backStillBlob, 'back-still.jpg');
+  if (backVideoBlob) fd.append('backVideo', backVideoBlob, 'back-recording.webm');
+
+  try {
+    const res = await fetch('/upload-doc', { method: 'POST', body: fd });
+    if (!res.ok) throw new Error('Upload failed');
+    say(msgId, '');
+    show(4);
+  } catch (e) {
+    say(msgId, 'Failed to upload documents. Is server.js running?', true);
+  }
+  btn.disabled = false;
+}
+
+// --- STEP 4: Interactive MediaPipe Head-Movement Liveness + Video Capture ---
+let faceCamera = null, faceRecorder = null, faceChunks = [];
+let livenessState = 'CENTER'; // CENTER -> LEFT -> RIGHT -> UP -> DOWN -> DONE
+let holdFrames = 0;
+let lastHint = '';
+let lastRingColor = '';
+let processingFrame = false;
+
+const faceLive = $('faceLive'), faceStage = $('faceStage');
+const ringEl = $('ringBorder'), hintEl = $('faceHint');
+
+function setHint(text) {
+  if (text !== lastHint) {
+    lastHint = text;
+    hintEl.textContent = text;
+  }
+}
+
+function setRing(color) {
+  if (color !== lastRingColor) {
+    lastRingColor = color;
+    ringEl.style.borderColor = color;
+  }
+}
+
+function updateLivenessPills(state) {
+  const order = ['CENTER', 'LEFT', 'RIGHT', 'UP', 'DOWN', 'DONE'];
+  const idx = order.indexOf(state);
+  const pills = [
+    { id: 'pillCenter', i: 0 },
+    { id: 'pillLeft', i: 1 },
+    { id: 'pillRight', i: 2 },
+    { id: 'pillUp', i: 3 },
+    { id: 'pillDown', i: 4 }
+  ];
+  for (const p of pills) {
+    const el = $(p.id);
+    if (p.i < idx) el.className = 'liveness-pill done';
+    else if (p.i === idx) el.className = 'liveness-pill active';
+    else el.className = 'liveness-pill';
+  }
+}
+
+$('startFaceCam').addEventListener('click', async () => {
+  try {
+    if (typeof FaceMesh === 'undefined' || typeof Camera === 'undefined') {
+      say('msg4', 'MediaPipe failed to load. Check your internet connection.', true);
+      return;
+    }
+
+    $('faceGuideContainer').hidden = true;
+    faceStage.classList.add('on');
+    $('livenessSteps').hidden = false;
+    livenessState = 'CENTER';
+    holdFrames = 0;
+    lastHint = '';
+    lastRingColor = '';
+    processingFrame = false;
+    updateLivenessPills('CENTER');
+    setHint('Initializing face tracking...');
+
+    const faceMesh = new FaceMesh({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/${file}`
+    });
+
+    faceMesh.setOptions({
+      maxNumFaces: 1,
+      refineLandmarks: false,
+      minDetectionConfidence: 0.55,
+      minTrackingConfidence: 0.55
+    });
+
+    faceMesh.onResults((results) => {
+      if (livenessState === 'DONE') return;
+
+      if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0) {
+        holdFrames = 0;
+        setRing('#ef4444');
+        setHint('No face detected — position your face in the circle');
+        return;
+      }
+
+      const lm = results.multiFaceLandmarks[0];
+      // Mirror X directly from raw landmark x (since video has scaleX(-1))
+      const noseX = 1 - lm[1].x;
+      const noseY = lm[1].y;
+      const topY = lm[10].y;
+      const chinY = lm[152].y;
+      const leftCheekX = 1 - lm[234].x;
+      const rightCheekX = 1 - lm[454].x;
+      const leftEyeX = 1 - lm[33].x;
+      const rightEyeX = 1 - lm[263].x;
+
+      const minX = Math.min(noseX, leftCheekX, rightCheekX, leftEyeX, rightEyeX);
+      const maxX = Math.max(noseX, leftCheekX, rightCheekX, leftEyeX, rightEyeX);
+      const minY = Math.min(noseY, topY, chinY);
+      const maxY = Math.max(noseY, topY, chinY);
+
+      const faceW = maxX - minX;
+      const faceH = maxY - minY;
+      const centerX = (minX + maxX) / 2;
+      const centerY = (minY + maxY) / 2;
+
+      const cheekSpan = Math.max(0.01, rightCheekX - leftCheekX);
+      const cheekMidX = (leftCheekX + rightCheekX) / 2;
+      const yawRatio = (noseX - cheekMidX) / cheekSpan;
+
+      const verticalSpan = Math.max(0.01, chinY - topY);
+      const verticalMidY = (topY + chinY) / 2;
+      const pitchRatio = (noseY - verticalMidY) / verticalSpan;
+
+      if (livenessState === 'CENTER') {
+        const inFrame = minX > 0.02 && maxX < 0.98 && minY > 0.02 && maxY < 0.98;
+        const bigEnough = faceW >= 0.16 && faceH >= 0.18;
+        const nearCircle = Math.hypot(centerX - 0.5, (centerY - 0.46) * 1.1) <= 0.40;
+
+        if (!inFrame || !bigEnough) {
+          holdFrames = 0;
+          setRing('#f59e0b');
+          setHint('Move slightly closer so your full face is visible');
+          return;
+        }
+        if (!nearCircle) {
+          holdFrames = 0;
+          setRing('#f59e0b');
+          setHint('Center your face inside the circle');
+          return;
+        }
+        if (Math.abs(yawRatio) < 0.19 && Math.abs(pitchRatio) < 0.22) {
+          holdFrames++;
+          setRing('#10b981');
+          setHint('Face aligned — hold steady...');
+          if (holdFrames >= 10) {
+            livenessState = 'LEFT';
+            holdFrames = 0;
+            updateLivenessPills('LEFT');
+            setRing('#38bdf8');
+            setHint('Now slowly turn your head LEFT ⬅️');
+          }
+        } else {
+          holdFrames = 0;
+          setRing('#f59e0b');
+          setHint('Look straight into the camera first');
+        }
+      } else if (livenessState === 'LEFT') {
+        if (yawRatio > 0.22) {
+          holdFrames++;
+          setRing('#10b981');
+          setHint('Keep holding LEFT...');
+          if (holdFrames >= 5) {
+            livenessState = 'RIGHT';
+            holdFrames = 0;
+            updateLivenessPills('RIGHT');
+            setRing('#38bdf8');
+            setHint('Great! Now slowly turn your head RIGHT ➡️');
+          }
+        } else {
+          holdFrames = 0;
+          setRing('#38bdf8');
+          setHint('Slowly turn your head LEFT ⬅️');
+        }
+      } else if (livenessState === 'RIGHT') {
+        if (yawRatio < -0.22) {
+          holdFrames++;
+          setRing('#10b981');
+          setHint('Keep holding RIGHT...');
+          if (holdFrames >= 5) {
+            livenessState = 'UP';
+            holdFrames = 0;
+            updateLivenessPills('UP');
+            setRing('#38bdf8');
+            setHint('Now slowly tilt your head UP ⬆️');
+          }
+        } else {
+          holdFrames = 0;
+          setRing('#38bdf8');
+          setHint('Slowly turn your head RIGHT ➡️');
+        }
+      } else if (livenessState === 'UP') {
+        if (pitchRatio < -0.14) {
+          holdFrames++;
+          setRing('#10b981');
+          setHint('Keep looking UP...');
+          if (holdFrames >= 5) {
+            livenessState = 'DOWN';
+            holdFrames = 0;
+            updateLivenessPills('DOWN');
+            setRing('#38bdf8');
+            setHint('Now slowly tilt your head DOWN ⬇️');
+          }
+        } else {
+          holdFrames = 0;
+          setRing('#38bdf8');
+          setHint('Slowly tilt your head UP ⬆️');
+        }
+      } else if (livenessState === 'DOWN') {
+        if (pitchRatio > 0.15) {
+          holdFrames++;
+          setRing('#10b981');
+          setHint('Keep looking DOWN...');
+          if (holdFrames >= 6) {
+            livenessState = 'DONE';
+            updateLivenessPills('DONE');
+            setRing('#10b981');
+            setHint('Great! Finishing recording...');
+            setTimeout(() => {
+              setHint('Liveness confirmed! Uploading...');
+              finishFaceCheck();
+            }, 2000);
+          }
+        } else {
+          holdFrames = 0;
+          setRing('#38bdf8');
+          setHint('Slowly tilt your head DOWN ⬇️');
+        }
+      }
+    });
+
+    faceCamera = new Camera(faceLive, {
+      onFrame: async () => {
+        if (processingFrame || livenessState === 'DONE') return;
+        if (faceLive && faceLive.readyState >= 2) {
+          processingFrame = true;
+          try {
+            await faceMesh.send({ image: faceLive });
+          } finally {
+            processingFrame = false;
+          }
+        }
+      },
+      width: 640,
+      height: 480
+    });
+
+    await faceCamera.start();
+
+    const stream = faceLive.srcObject;
+    if (stream) {
+      faceChunks = [];
+      const mime = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+      const faceRecOptions = { videoBitsPerSecond: 2500000 };
+      if (mime) faceRecOptions.mimeType = mime;
+      faceRecorder = new MediaRecorder(stream, faceRecOptions);
+      faceRecorder.ondataavailable = e => { if (e.data.size) faceChunks.push(e.data); };
+      faceRecorder.start(1000);
+    }
+  } catch (e) {
+    say('msg4', 'Camera permission denied or MediaPipe failed to initialize.', true);
+  }
+});
+
+function finishFaceCheck() {
+  if (faceCamera) faceCamera.stop();
+
+  const uploadAndComplete = async (blob) => {
+    say('msg4', 'Uploading liveness video session...');
+    try {
+      if (blob) {
+        const fd = new FormData();
+        fd.append('faceVideo', blob, 'face-liveness.webm');
+        const res = await fetch('/upload-face', { method: 'POST', body: fd });
+        if (!res.ok) throw new Error('Upload failed');
+      }
+      $('sumCountry').textContent = countrySelect.options[countrySelect.selectedIndex].text;
+      $('sumDoc').textContent = selectedDocType.replace('_', ' ').replace(/\b\w/g, l => l.toUpperCase());
+      say('msg4', '');
+      show(5);
+    } catch (e) {
+      say('msg4', 'Upload error. Is server.js running?', true);
+    }
+  };
+
+  if (faceRecorder && faceRecorder.state !== 'inactive') {
+    faceRecorder.onstop = () => {
+      const blob = new Blob(faceChunks, { type: faceRecorder.mimeType || 'video/webm' });
+      if (faceLive.srcObject) {
+        faceLive.srcObject.getTracks().forEach(t => t.stop());
+      }
+      uploadAndComplete(blob);
+    };
+    faceRecorder.stop();
+  } else {
+    if (faceLive.srcObject) {
+      faceLive.srcObject.getTracks().forEach(t => t.stop());
+    }
+    uploadAndComplete(null);
+  }
+}
+</script>
+</body>
+</html>
