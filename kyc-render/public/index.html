@@ -1232,11 +1232,11 @@ $('startFaceCam').addEventListener('click', async () => {
           setHint('Turn your head RIGHT ➡️');
         }
       } else if (livenessState === 'UP') {
-        if (pitchRatio < -0.08) {
+        if (Math.abs(horizOffset) < 0.11 && pitchRatio < -0.14) {
           holdFrames++;
           setRing('#10b981');
           setHint('Holding UP...');
-          if (holdFrames >= 3) {
+          if (holdFrames >= 4) {
             livenessState = 'DOWN';
             holdFrames = 0;
             updateLivenessPills('DOWN');
@@ -1246,10 +1246,10 @@ $('startFaceCam').addEventListener('click', async () => {
         } else {
           holdFrames = 0;
           setRing('#38bdf8');
-          setHint('Tilt your head UP ⬆️');
+          setHint('Face forward and tilt your head UP ⬆️');
         }
       } else if (livenessState === 'DOWN') {
-        if (pitchRatio > 0.12) {
+        if (Math.abs(horizOffset) < 0.12 && pitchRatio > 0.12) {
           holdFrames++;
           setRing('#10b981');
           setHint('Holding DOWN...');
