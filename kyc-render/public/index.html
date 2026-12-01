@@ -1134,22 +1134,21 @@ $('startFaceCam').addEventListener('click', async () => {
     faceMesh.setOptions({
       maxNumFaces: 1,
       refineLandmarks: false,
-      minDetectionConfidence: 0.55,
-      minTrackingConfidence: 0.55
+      minDetectionConfidence: 0.5,
+      minTrackingConfidence: 0.5
     });
 
     faceMesh.onResults((results) => {
       if (livenessState === 'DONE') return;
 
       if (!results.multiFaceLandmarks || results.multiFaceLandmarks.length === 0) {
-        holdFrames = 0;
+        holdFrames = Math.max(0, holdFrames - 1);
         setRing('#ef4444');
-        setHint('No face detected — position your face in the circle');
+        setHint('No face detected — show your face to the camera');
         return;
       }
 
       const lm = results.multiFaceLandmarks[0];
-      // Mirror X directly from raw landmark x (since video has scaleX(-1))
       const noseX = 1 - lm[1].x;
       const noseY = lm[1].y;
       const topY = lm[10].y;
@@ -1169,36 +1168,36 @@ $('startFaceCam').addEventListener('click', async () => {
       const centerX = (minX + maxX) / 2;
       const centerY = (minY + maxY) / 2;
 
-      const cheekSpan = Math.max(0.01, rightCheekX - leftCheekX);
+      // Clamp denominator so head turns do not cause noisy division spikes
+      const stableCheekSpan = Math.max(0.14, rightCheekX - leftCheekX);
       const cheekMidX = (leftCheekX + rightCheekX) / 2;
-      const yawRatio = (noseX - cheekMidX) / cheekSpan;
+      const yawRatio = (noseX - cheekMidX) / stableCheekSpan;
 
-      const verticalSpan = Math.max(0.01, chinY - topY);
+      const stableVerticalSpan = Math.max(0.16, chinY - topY);
       const verticalMidY = (topY + chinY) / 2;
-      const pitchRatio = (noseY - verticalMidY) / verticalSpan;
+      const pitchRatio = (noseY - verticalMidY) / stableVerticalSpan;
 
       if (livenessState === 'CENTER') {
-        const inFrame = minX > 0.02 && maxX < 0.98 && minY > 0.02 && maxY < 0.98;
-        const bigEnough = faceW >= 0.16 && faceH >= 0.18;
-        const nearCircle = Math.hypot(centerX - 0.5, (centerY - 0.46) * 1.1) <= 0.40;
+        const bigEnough = faceW >= 0.11 && faceH >= 0.12;
+        const nearCircle = Math.hypot(centerX - 0.5, (centerY - 0.46) * 0.9) <= 0.55;
 
-        if (!inFrame || !bigEnough) {
-          holdFrames = 0;
+        if (!bigEnough) {
+          holdFrames = Math.max(0, holdFrames - 1);
           setRing('#f59e0b');
-          setHint('Move slightly closer so your full face is visible');
+          setHint('Move a bit closer so your face is clearer');
           return;
         }
         if (!nearCircle) {
-          holdFrames = 0;
+          holdFrames = Math.max(0, holdFrames - 1);
           setRing('#f59e0b');
-          setHint('Center your face inside the circle');
+          setHint('Bring your face closer to the middle of the circle');
           return;
         }
-        if (Math.abs(yawRatio) < 0.19 && Math.abs(pitchRatio) < 0.22) {
+        if (Math.abs(yawRatio) < 0.25 && Math.abs(pitchRatio) < 0.28) {
           holdFrames++;
           setRing('#10b981');
-          setHint('Face aligned — hold steady...');
-          if (holdFrames >= 10) {
+          setHint('Face detected — hold steady...');
+          if (holdFrames >= 7) {
             livenessState = 'LEFT';
             holdFrames = 0;
             updateLivenessPills('LEFT');
@@ -1206,16 +1205,16 @@ $('startFaceCam').addEventListener('click', async () => {
             setHint('Now slowly turn your head LEFT ⬅️');
           }
         } else {
-          holdFrames = 0;
+          holdFrames = Math.max(0, holdFrames - 1);
           setRing('#f59e0b');
-          setHint('Look straight into the camera first');
+          setHint('Face forward first');
         }
       } else if (livenessState === 'LEFT') {
-        if (yawRatio > 0.22) {
+        if (yawRatio > 0.30) {
           holdFrames++;
           setRing('#10b981');
           setHint('Keep holding LEFT...');
-          if (holdFrames >= 5) {
+          if (holdFrames >= 4) {
             livenessState = 'RIGHT';
             holdFrames = 0;
             updateLivenessPills('RIGHT');
@@ -1223,16 +1222,16 @@ $('startFaceCam').addEventListener('click', async () => {
             setHint('Great! Now slowly turn your head RIGHT ➡️');
           }
         } else {
-          holdFrames = 0;
+          holdFrames = Math.max(0, holdFrames - 1);
           setRing('#38bdf8');
           setHint('Slowly turn your head LEFT ⬅️');
         }
       } else if (livenessState === 'RIGHT') {
-        if (yawRatio < -0.22) {
+        if (yawRatio < -0.30) {
           holdFrames++;
           setRing('#10b981');
           setHint('Keep holding RIGHT...');
-          if (holdFrames >= 5) {
+          if (holdFrames >= 4) {
             livenessState = 'UP';
             holdFrames = 0;
             updateLivenessPills('UP');
@@ -1240,16 +1239,16 @@ $('startFaceCam').addEventListener('click', async () => {
             setHint('Now slowly tilt your head UP ⬆️');
           }
         } else {
-          holdFrames = 0;
+          holdFrames = Math.max(0, holdFrames - 1);
           setRing('#38bdf8');
           setHint('Slowly turn your head RIGHT ➡️');
         }
       } else if (livenessState === 'UP') {
-        if (pitchRatio < -0.14) {
+        if (pitchRatio < -0.18) {
           holdFrames++;
           setRing('#10b981');
           setHint('Keep looking UP...');
-          if (holdFrames >= 5) {
+          if (holdFrames >= 4) {
             livenessState = 'DOWN';
             holdFrames = 0;
             updateLivenessPills('DOWN');
@@ -1257,16 +1256,16 @@ $('startFaceCam').addEventListener('click', async () => {
             setHint('Now slowly tilt your head DOWN ⬇️');
           }
         } else {
-          holdFrames = 0;
+          holdFrames = Math.max(0, holdFrames - 1);
           setRing('#38bdf8');
           setHint('Slowly tilt your head UP ⬆️');
         }
       } else if (livenessState === 'DOWN') {
-        if (pitchRatio > 0.15) {
+        if (pitchRatio > 0.18) {
           holdFrames++;
           setRing('#10b981');
           setHint('Keep looking DOWN...');
-          if (holdFrames >= 6) {
+          if (holdFrames >= 5) {
             livenessState = 'DONE';
             updateLivenessPills('DONE');
             setRing('#10b981');
@@ -1277,7 +1276,7 @@ $('startFaceCam').addEventListener('click', async () => {
             }, 2000);
           }
         } else {
-          holdFrames = 0;
+          holdFrames = Math.max(0, holdFrames - 1);
           setRing('#38bdf8');
           setHint('Slowly tilt your head DOWN ⬇️');
         }
